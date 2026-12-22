@@ -1,0 +1,97 @@
+name: Daily Intelligence
+on:
+  schedule:
+    # 08:40 IST weekday report; 10:40, 13:40, 16:40 IST small refresh batches.
+    - cron: "10 3 * * 1-5"
+    # 09:35 IST live check (requires separate opt-in variable).
+    - cron: "5 4 * * 1-5"
+    # Optional 09:50 and 13:05 IST technical snapshots.
+    - cron: "20 4 * * 1-5"
+    - cron: "35 7 * * 1-5"
+    - cron: "10 5,8,11 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [report, live, technical, sentiment, refresh, coverage]
+        default: report
+      budget:
+        type: number
+        default: 12
+      deliver:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: market-radar-state
+  cancel-in-progress: false
+jobs:
+  intelligence:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.ENABLE_DAILY_INTELLIGENCE == 'true' &&
+      ((github.event.schedule == '10 3 * * 1-5' || github.event.schedule == '10 5,8,11 * * 1-5') ||
+      (vars.ENABLE_LIVE_WATCHLIST == 'true' && github.event.schedule == '5 4 * * 1-5') ||
+      (vars.ENABLE_TECHNICAL_WATCHLIST == 'true' && (github.event.schedule == '20 4 * * 1-5' || github.event.schedule == '35 7 * * 1-5'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s tests -q
+      - uses: actions/cache/restore@v4
+        with:
+          path: .state/
+          key: radar-state-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            radar-state-v1-
+      - name: Daily intelligence
+        env:
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          MODE: ${{ inputs.mode }}
+          DELIVER: ${{ inputs.deliver }}
+          BUDGET: ${{ inputs.budget }}
+        shell: bash
+        run: |
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then
+            mode="$MODE"
+            budget="$BUDGET"
+            deliver="$DELIVER"
+          elif [[ "$SCHEDULE" == "10 3 * * 1-5" ]]; then
+            mode=report
+            budget=8
+            deliver=true
+          elif [[ "$SCHEDULE" == "5 4 * * 1-5" ]]; then
+            mode=live
+            budget=8
+            deliver=true
+          elif [[ "$SCHEDULE" == "20 4 * * 1-5" || "$SCHEDULE" == "35 7 * * 1-5" ]]; then
+            mode=technical
+            budget=8
+            deliver=true
+          else
+            mode=refresh
+            budget=8
+            deliver=false
+          fi
+          args=("$mode" --budget "$budget")
+          if [[ "$mode" == "report" && -n "$UPSTOX_ANALYTICS_TOKEN" ]]; then
+            args+=(--refresh --swing-technical)
+          fi
+          if [[ "$deliver" == "true" && ( "$mode" == "report" || "$mode" == "live" || "$mode" == "technical" || "$mode" == "sentiment" ) ]]; then
+            args+=(--send)
+          fi
+          python -m marketradar.daily "${args[@]}"
+      - name: Save state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .state/
+          key: radar-state-v1-${{ github.run_id }}-${{ github.run_attempt }}

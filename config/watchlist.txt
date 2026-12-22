@@ -1,0 +1,11 @@
+# Optional: put one NSE symbol per line. Leading/trailing space is ignored.
+# Remove the leading # to activate a symbol.
+# TALBROAUTO
+# GAIL
+# HAL
+# BELRISE
+# NTPC
+# TATASTEEL
+# ENGINERSIN
+# IZMO
+# RAYMOND

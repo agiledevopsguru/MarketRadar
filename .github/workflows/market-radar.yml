@@ -1,0 +1,95 @@
+name: MarketRadar
+on:
+  schedule:
+    # UTC: 03:00 = 08:30 IST (weekday morning digest).
+    - cron: "0 3 * * 1-5"
+    # Weekday collection 09:00–20:00 IST. 30-minute cadence, not real-time.
+    - cron: "30 3 * * 1-5"
+    - cron: "0,30 4-14 * * 1-5"
+    # Weekend snapshots.
+    - cron: "0 6,12 * * 0,6"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Run mode"
+        type: choice
+        options:
+          - digest
+          - collect
+          - live
+          - post
+          - demo
+          - test-telegram
+          - audit
+          - stats
+        default: demo
+      deliver:
+        description: "Send Telegram messages (false = preview only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: market-radar-state
+  cancel-in-progress: false
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Restore alert database
+        uses: actions/cache/restore@v4
+        with:
+          path: .state/
+          key: radar-state-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            radar-state-v1-
+      - name: Run MarketRadar
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          MODE_INPUT: ${{ inputs.mode }}
+          DELIVER_INPUT: ${{ inputs.deliver }}
+          ENABLE_LIVE_ALERTS: ${{ vars.ENABLE_LIVE_ALERTS }}
+        shell: bash
+        run: |
+          mode=collect
+          deliver=false
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            mode="$MODE_INPUT"
+            deliver="$DELIVER_INPUT"
+          elif [[ "$EVENT_SCHEDULE" == "0 3 * * 1-5" ]]; then
+            mode=digest
+            deliver=true
+          elif [[ "$ENABLE_LIVE_ALERTS" == "true" && "$(TZ=Asia/Kolkata date +%u)" -le 5 ]]; then
+            hm=$(TZ=Asia/Kolkata date +%H%M)
+            if [[ "$hm" > "0914" && "$hm" < "1531" ]]; then
+              mode=live
+              deliver=true
+            fi
+          fi
+          args=("$mode")
+          if [[ "$deliver" == "true" ]]; then
+            args+=(--send)
+          elif [[ "$mode" == "test-telegram" ]]; then
+            echo "Select deliver=true to run an explicit connection test."
+            exit 1
+          fi
+          python -m marketradar.cli "${args[@]}"
+      - name: Save alert database
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .state/
+          key: radar-state-v1-${{ github.run_id }}-${{ github.run_attempt }}

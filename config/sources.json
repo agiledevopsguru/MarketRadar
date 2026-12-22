@@ -1,0 +1,23 @@
+[
+  {
+    "name": "BSE",
+    "url": "https://www.bseindia.com/data/xml/announcements.xml",
+    "kind": "exchange",
+    "announcement_page": "https://www.bseindia.com/corporates/ann.html",
+    "enabled": true
+  },
+  {
+    "name": "NSE",
+    "url": "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml",
+    "kind": "exchange",
+    "announcement_page": "https://www.nseindia.com/companies-listing/corporate-filings-announcements",
+    "enabled": true
+  },
+  {
+    "name": "NSE Financials",
+    "url": "https://nsearchives.nseindia.com/content/RSS/Integrated_Filing_Financials.xml",
+    "kind": "exchange",
+    "announcement_page": "https://www.nseindia.in/companies-listing/corporate-integrated-filing",
+    "enabled": true
+  }
+]
